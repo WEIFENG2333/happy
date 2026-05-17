@@ -54,6 +54,12 @@ const sessionToolCallStartEventSchema = z.object({
 const sessionToolCallEndEventSchema = z.object({
     t: z.literal('tool-call-end'),
     call: z.string(),
+    // Optional tool result payload. Older CLI builds emit this envelope
+    // without a body, in which case the empty-output indicator is the
+    // correct fallback. New CLI builds carry the rendered tool_result
+    // here so the detail view can show stdout/stderr.
+    result: z.unknown().nullish(),
+    isError: z.boolean().nullish(),
 });
 
 const sessionFileEventSchema = z.object({
@@ -534,6 +540,27 @@ export type NormalizedMessage = ({
     claudeUuid?: string,
 };
 
+// Normalize the tool-call-end envelope's `result` payload to the same shape
+// the reducer expects in `tool.result` (string | object | null). The wire
+// payload mirrors Anthropic tool_result.content: either a string, or an
+// array of {type:'text', text:string} blocks. Flatten text blocks into a
+// single string so downstream consumers (BashView, knownTools.* parsers)
+// keep working without per-shape branching.
+function extractToolCallEndResult(raw: unknown): any {
+    if (raw === undefined || raw === null) return null;
+    if (typeof raw === 'string') return raw;
+    if (Array.isArray(raw)) {
+        const joined = raw
+            .map((b: any) => (b && typeof b.text === 'string' ? b.text : ''))
+            .join('');
+        return joined.length > 0 ? joined : null;
+    }
+    // Pass through structured payloads (objects produced by structured tools)
+    // unchanged — they round-trip through JSON and the reducer hands them
+    // straight to knownTools[*].result.safeParse for shape validation.
+    return raw;
+}
+
 function normalizeSessionEnvelope(
     envelope: SessionEnvelope,
     localId: string | null,
@@ -665,8 +692,12 @@ function normalizeSessionEnvelope(
             content: [{
                 type: 'tool-result',
                 tool_use_id: envelope.ev.call,
-                content: null,
-                is_error: false,
+                // Result is optional on the envelope for backward compat
+                // with older CLI builds that emitted tool-call-end without a
+                // body. When missing, leave content null — the empty-output
+                // indicator remains the right UX in that case.
+                content: extractToolCallEndResult(envelope.ev.result),
+                is_error: envelope.ev.isError === true,
                 uuid: contentUUID,
                 parentUUID
             }],

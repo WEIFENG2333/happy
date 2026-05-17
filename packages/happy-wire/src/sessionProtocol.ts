@@ -41,6 +41,13 @@ export const sessionToolCallStartEventSchema = z.object({
 export const sessionToolCallEndEventSchema = z.object({
   t: z.literal('tool-call-end'),
   call: z.string(),
+  // Tool result payload. Mirrors Anthropic tool_result.content: either a
+  // string (Bash stdout, Read text, etc.) or an array of content blocks
+  // (text + image blocks). Optional for backward compatibility with older
+  // clients that emitted this envelope without a body — those receivers
+  // continue to render "[Command completed with no output]" as before.
+  result: z.unknown().nullish(),
+  isError: z.boolean().nullish(),
 });
 
 export const sessionFileEventSchema = z.object({

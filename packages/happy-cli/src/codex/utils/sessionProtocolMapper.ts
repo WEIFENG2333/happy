@@ -432,6 +432,8 @@ export function mapCodexProcessorMessageToSessionEnvelopes(
         envelopes.push(createEnvelope('agent', {
             t: 'tool-call-end',
             call: toolLikeMessage.callId,
+            result: content ?? null,
+            isError: toolLikeMessage.output?.status === 'canceled' ? true : null,
         }, opts));
         return envelopes;
     }

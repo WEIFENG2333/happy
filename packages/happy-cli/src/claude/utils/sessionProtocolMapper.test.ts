@@ -75,10 +75,121 @@ describe('mapClaudeLogMessageToSessionEnvelopes', () => {
         expect(ended.envelopes).toEqual(
             expect.arrayContaining([
                 expect.objectContaining({
-                    ev: { t: 'tool-call-end', call: 'tool-1' },
+                    ev: { t: 'tool-call-end', call: 'tool-1', result: 'ok', isError: null },
                 }),
             ]),
         );
+    });
+
+    it('preserves Bash stdout in the tool-call-end envelope', () => {
+        // Regression for empty-output bug: Claude SDK returns tool_result
+        // with a string body; the mapper used to drop it, leaving the app
+        // detail view rendering "[Command completed with no output]" even
+        // when the command produced output.
+        const started = mapClaudeLogMessageToSessionEnvelopes({
+            type: 'assistant',
+            uuid: 'a-bash-1',
+            message: {
+                role: 'assistant',
+                content: [
+                    { type: 'tool_use', id: 'tool-bash-1', name: 'Bash', input: { command: 'ls' } },
+                ],
+            },
+        } as any, { currentTurnId: null });
+
+        const stdout = 'README.md\npackage.json\nsrc\n';
+        const ended = mapClaudeLogMessageToSessionEnvelopes({
+            type: 'user',
+            uuid: 'u-bash-1',
+            message: {
+                role: 'user',
+                content: [
+                    { type: 'tool_result', tool_use_id: 'tool-bash-1', content: stdout },
+                ],
+            },
+        } as any, { currentTurnId: started.currentTurnId });
+
+        const endEnvelope = ended.envelopes.find((e) => e.ev.t === 'tool-call-end');
+        expect(endEnvelope).toBeDefined();
+        if (endEnvelope?.ev.t === 'tool-call-end') {
+            expect(endEnvelope.ev.call).toBe('tool-bash-1');
+            expect(endEnvelope.ev.result).toBe(stdout);
+            expect(endEnvelope.ev.isError).toBeNull();
+        }
+    });
+
+    it('marks the envelope as error when tool_result.is_error is true', () => {
+        const started = mapClaudeLogMessageToSessionEnvelopes({
+            type: 'assistant',
+            uuid: 'a-err-1',
+            message: {
+                role: 'assistant',
+                content: [
+                    { type: 'tool_use', id: 'tool-err-1', name: 'Bash', input: { command: 'false' } },
+                ],
+            },
+        } as any, { currentTurnId: null });
+
+        const ended = mapClaudeLogMessageToSessionEnvelopes({
+            type: 'user',
+            uuid: 'u-err-1',
+            message: {
+                role: 'user',
+                content: [
+                    {
+                        type: 'tool_result',
+                        tool_use_id: 'tool-err-1',
+                        content: 'exit 1',
+                        is_error: true,
+                    },
+                ],
+            },
+        } as any, { currentTurnId: started.currentTurnId });
+
+        const endEnvelope = ended.envelopes.find((e) => e.ev.t === 'tool-call-end');
+        expect(endEnvelope?.ev).toEqual({
+            t: 'tool-call-end',
+            call: 'tool-err-1',
+            result: 'exit 1',
+            isError: true,
+        });
+    });
+
+    it('preserves array-of-blocks tool_result content', () => {
+        // Anthropic tool_result also supports array content (e.g. Read with
+        // text + image blocks). Pass it through unchanged so the app can
+        // flatten downstream.
+        const started = mapClaudeLogMessageToSessionEnvelopes({
+            type: 'assistant',
+            uuid: 'a-read-1',
+            message: {
+                role: 'assistant',
+                content: [
+                    { type: 'tool_use', id: 'tool-read-1', name: 'Read', input: { file_path: '/x' } },
+                ],
+            },
+        } as any, { currentTurnId: null });
+
+        const arrayContent = [
+            { type: 'text', text: 'line1\n' },
+            { type: 'text', text: 'line2\n' },
+        ];
+        const ended = mapClaudeLogMessageToSessionEnvelopes({
+            type: 'user',
+            uuid: 'u-read-1',
+            message: {
+                role: 'user',
+                content: [
+                    { type: 'tool_result', tool_use_id: 'tool-read-1', content: arrayContent },
+                ],
+            },
+        } as any, { currentTurnId: started.currentTurnId });
+
+        const endEnvelope = ended.envelopes.find((e) => e.ev.t === 'tool-call-end');
+        expect(endEnvelope).toBeDefined();
+        if (endEnvelope?.ev.t === 'tool-call-end') {
+            expect(endEnvelope.ev.result).toEqual(arrayContent);
+        }
     });
 
     it('exposes the generated session subagent id on Agent tool calls', () => {

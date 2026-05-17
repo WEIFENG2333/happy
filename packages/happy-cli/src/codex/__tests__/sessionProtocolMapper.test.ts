@@ -144,7 +144,12 @@ describe('mapCodexProcessorMessageToSessionEnvelopes', () => {
         if (endEvents[0].ev.t === 'text') {
             expect(endEvents[0].ev.thinking).toBe(true);
         }
-        expect(endEvents[1].ev).toEqual({ t: 'tool-call-end', call: 'reasoning-1' });
+        expect(endEvents[1].ev).toEqual({
+            t: 'tool-call-end',
+            call: 'reasoning-1',
+            result: 'Step 1, Step 2',
+            isError: null,
+        });
     });
 
     it('maps reasoning text to thinking text event', () => {

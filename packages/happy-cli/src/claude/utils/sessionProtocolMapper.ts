@@ -597,6 +597,8 @@ function mapClaudeLogMessageToSessionEnvelopesInternal(
                 envelopes.push(createEnvelope('agent', {
                     t: 'tool-call-end',
                     call: block.tool_use_id,
+                    result: block.content ?? null,
+                    isError: block.is_error === true ? true : null,
                 }, { turn: turnId, subagent }));
                 continue;
             }

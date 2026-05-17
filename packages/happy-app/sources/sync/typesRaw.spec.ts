@@ -1706,6 +1706,104 @@ describe('Zod Transform - WOLOG Content Normalization', () => {
             }
         });
 
+        it('preserves Bash stdout from tool-call-end envelope', () => {
+            // Regression for "[Command completed with no output]" rendering
+            // when a Bash command had real output. The mapper now ships
+            // the result inside tool-call-end; the normalizer must pass it
+            // through so BashViewFull renders stdout instead of the empty
+            // indicator.
+            const stdout = 'README.md\npackage.json\nsrc\n';
+            const end = normalizeRawMessage('db-bash', null, 1, {
+                ...base,
+                content: {
+                    type: 'session',
+                    data: {
+                        id: 'env-bash',
+                        time: 1,
+                        role: 'agent',
+                        turn: 'turn-1',
+                        ev: {
+                            t: 'tool-call-end',
+                            call: 'call-bash',
+                            result: stdout,
+                            isError: null
+                        }
+                    }
+                }
+            });
+            expect(end).toBeTruthy();
+            if (end && end.role === 'agent') {
+                expect(end.content[0]).toMatchObject({
+                    type: 'tool-result',
+                    tool_use_id: 'call-bash',
+                    content: stdout,
+                    is_error: false
+                });
+            }
+        });
+
+        it('flattens array-of-text-blocks result into a single string', () => {
+            const end = normalizeRawMessage('db-read', null, 1, {
+                ...base,
+                content: {
+                    type: 'session',
+                    data: {
+                        id: 'env-read',
+                        time: 1,
+                        role: 'agent',
+                        turn: 'turn-1',
+                        ev: {
+                            t: 'tool-call-end',
+                            call: 'call-read',
+                            result: [
+                                { type: 'text', text: 'line1\n' },
+                                { type: 'text', text: 'line2\n' }
+                            ]
+                        }
+                    }
+                }
+            });
+            expect(end).toBeTruthy();
+            if (end && end.role === 'agent') {
+                expect(end.content[0]).toMatchObject({
+                    type: 'tool-result',
+                    tool_use_id: 'call-read',
+                    content: 'line1\nline2\n',
+                    is_error: false
+                });
+            }
+        });
+
+        it('marks tool-result as error when envelope.isError is true', () => {
+            const end = normalizeRawMessage('db-err', null, 1, {
+                ...base,
+                content: {
+                    type: 'session',
+                    data: {
+                        id: 'env-err',
+                        time: 1,
+                        role: 'agent',
+                        turn: 'turn-1',
+                        ev: {
+                            t: 'tool-call-end',
+                            call: 'call-err',
+                            result: 'exit 1',
+                            isError: true
+                        }
+                    }
+                }
+            });
+            expect(end).toBeTruthy();
+            if (end && end.role === 'agent') {
+                expect(end.content[0]).toMatchObject({
+                    type: 'tool-result',
+                    tool_use_id: 'call-err',
+                    content: 'exit 1',
+                    is_error: true
+                });
+            }
+        });
+
         it('maps turn-end to ready event and drops turn-start', () => {
             const turnStart = normalizeRawMessage('db-5', null, 1, {
                 ...base,
